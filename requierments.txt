@@ -1,0 +1,20 @@
+# Requires Python 3.14+
+
+# Web Framework
+fastapi
+uvicorn
+
+# Configuration
+pydantic-settings
+
+# LLM Framework & Agents
+langchain
+langchain-openai
+langchain-google-genai
+langchain-ollama
+langchain-openrouter
+langchain-quickjs
+deepagents
+
+# Tools
+tavily-python

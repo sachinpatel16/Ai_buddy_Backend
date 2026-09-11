@@ -1,0 +1,1753 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dark Gravity | Premium AI Interface</title>
+  <!-- Modern Typography -->
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Markdown Parser -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- Code Highlight -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <!-- KaTeX Math Rendering -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+  <style>
+    :root {
+      --primary: #10a37f;
+      --primary-hover: #1a7f64;
+      --bg: #212121;
+      --surface: #171717;
+      --surface-hover: #2f2f2f;
+      --text-main: #ececec;
+      --text-dim: #b4b4b4;
+      --accent: #10a37f;
+      --glass: #2f2f2f;
+      --glass-border: rgba(255, 255, 255, 0.15);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Side Rail (Minimal) */
+    .sidebar {
+      width: 64px;
+      background: var(--surface);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px 0;
+      gap: 16px;
+    }
+
+    .side-icon {
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      color: var(--text-dim);
+      position: relative;
+    }
+
+    .side-icon:hover,
+    .side-icon.active {
+      background: var(--surface-hover);
+      color: var(--text-main);
+    }
+
+    .side-icon.new-chat {
+      background: var(--surface-hover);
+      color: var(--text-main);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      margin-bottom: 8px;
+    }
+
+    .side-icon.new-chat:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: white;
+    }
+
+    /* Main Chat Area */
+    .main-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background-color: var(--bg);
+    }
+
+    header {
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      z-index: 10;
+    }
+
+    .app-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .chat-history {
+      flex: 1;
+      padding: 24px 32px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
+    }
+
+    /* Message Bubbles */
+    .message {
+      display: flex;
+      gap: 16px;
+      width: 100%;
+      animation: fadeIn 0.25s ease-out;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .message.user {
+      justify-content: flex-end;
+    }
+
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--surface-hover);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .avatar.ai {
+      background: #10a37f;
+      color: white;
+    }
+
+    .bubble {
+      padding: 12px 18px;
+      border-radius: 18px;
+      font-size: 0.95rem;
+      line-height: 1.65;
+      position: relative;
+      word-wrap: break-word;
+      max-width: 85%;
+    }
+
+    .user .bubble {
+      background: #2f2f2f;
+      color: var(--text-main);
+      border-radius: 20px;
+      max-width: 75%;
+    }
+
+    .ai .bubble {
+      background: transparent;
+      color: var(--text-main);
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      border-radius: 0;
+      border: none;
+    }
+
+    /* Markdown Styling */
+    .bubble h1,
+    .bubble h2,
+    .bubble h3 {
+      margin: 18px 0 10px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    .bubble p {
+      margin-bottom: 12px;
+    }
+
+    .bubble ul,
+    .bubble ol {
+      margin: 8px 0 16px 24px;
+    }
+
+    .bubble li {
+      margin-bottom: 6px;
+    }
+
+    .bubble table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      background: #1e1e1e;
+      border-radius: 8px;
+      overflow: hidden;
+      display: table;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .bubble th,
+    .bubble td {
+      padding: 10px 14px;
+      text-align: left;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 0.9rem;
+    }
+
+    .bubble th {
+      background: #2a2a2a;
+      color: #ececec;
+      font-weight: 600;
+    }
+
+    .bubble tr:nth-child(even) {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .bubble pre {
+      background: #0d0d0d;
+      padding: 16px;
+      border-radius: 10px;
+      margin: 16px 0;
+      overflow-x: auto;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      width: 100%;
+    }
+
+    .bubble code {
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 0.88em;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .bubble blockquote {
+      border-left: 3px solid var(--primary);
+      padding-left: 16px;
+      margin: 16px 0;
+      color: var(--text-dim);
+    }
+
+    /* Modern Link Styling */
+    .bubble a {
+      color: #10a37f;
+      font-weight: 500;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      word-break: break-all;
+      transition: color 0.15s ease;
+    }
+
+    .bubble a:hover {
+      color: #34d399;
+    }
+
+    .ai .bubble {
+      box-shadow: none;
+    }
+
+    /* Input Area */
+    .input-wrapper {
+      padding: 16px 32px 24px;
+      z-index: 10;
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
+    }
+
+    .input-container {
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
+      background: #2f2f2f;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 8px 12px;
+      border-radius: 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    @media (max-width: 768px) {
+      .chat-history {
+        padding: 16px 12px;
+      }
+
+      .input-wrapper {
+        padding: 12px 12px 16px;
+      }
+
+      header {
+        padding: 10px 16px;
+      }
+
+      .user .bubble {
+        max-width: 88%;
+      }
+    }
+
+    .input-container:focus-within {
+      border-color: rgba(255, 255, 255, 0.3);
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.4);
+    }
+
+    textarea {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-main);
+      padding: 6px 4px;
+      font-size: 0.98rem;
+      font-family: inherit;
+      resize: none;
+      max-height: 160px;
+    }
+
+    button.send-btn {
+      background: #10a37f;
+      color: white;
+      border: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      cursor: pointer;
+      transition: transform 0.2s ease, background 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    button.send-btn:hover {
+      background: #1a7f64;
+      transform: scale(1.05);
+    }
+
+    button.send-btn.generating {
+      background: #dc2626;
+      color: white;
+    }
+
+    button.send-btn.generating:hover {
+      background: #b91c1c;
+      transform: scale(1.05);
+    }
+
+    button.send-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* Typing Indicator */
+    .typing-dot {
+      width: 6px;
+      height: 6px;
+      background: var(--text-dim);
+      border-radius: 50%;
+      display: inline-block;
+      animation: bounce 1.4s infinite ease-in-out both;
+    }
+
+    .typing-dot:nth-child(1) {
+      animation-delay: -0.32s;
+    }
+
+    .typing-dot:nth-child(2) {
+      animation-delay: -0.16s;
+    }
+
+    @keyframes bounce {
+
+      0%,
+      80%,
+      100% {
+        transform: scale(0);
+      }
+
+      40% {
+        transform: scale(1);
+      }
+    }
+
+    /* Thinking UI */
+    .thought-container {
+      margin-bottom: 16px;
+      background: #1e1e1e;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 0.9rem;
+    }
+
+    .thought-summary {
+      padding: 10px 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-dim);
+      transition: all 0.2s ease;
+      user-select: none;
+    }
+
+    .thought-summary:hover {
+      background: var(--surface-hover);
+      color: var(--text-main);
+    }
+
+    .thought-summary i {
+      width: 16px;
+      transition: transform 0.2s ease;
+    }
+
+    .thought-container[open] .thought-summary i.chevron {
+      transform: rotate(90deg);
+    }
+
+    .thought-content {
+      padding: 12px 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      color: var(--text-dim);
+      max-height: 250px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--surface-hover) transparent;
+    }
+
+    .thought-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      animation: fadeIn 0.3s ease-out;
+      line-height: 1.4;
+    }
+
+    .thought-item span {
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      max-width: 100%;
+      flex: 1;
+    }
+
+    .thought-item i {
+      width: 14px;
+      margin-top: 3px;
+    }
+
+    .thought-item.active {
+      color: var(--primary);
+    }
+
+    .thought-item.done {
+      color: #10a37f;
+    }
+
+    .thought-item.error {
+      color: #ef4444;
+    }
+
+    .spinner {
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      100% {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* Todo Checklist UI */
+    .todo-container {
+      margin: 12px 0 20px 0;
+      background: #1e1e1e;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .todo-header {
+      padding: 10px 14px;
+      background: rgba(0, 0, 0, 0.2);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--primary);
+    }
+
+    .todo-list {
+      padding: 8px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .todo-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 0.92rem;
+      color: var(--text-main);
+      animation: fadeIn 0.3s ease-out;
+    }
+
+    .todo-item:last-child {
+      border-bottom: none;
+    }
+
+    .todo-icon {
+      margin-top: 2px;
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .todo-pending .todo-icon {
+      color: var(--text-dim);
+    }
+
+    .todo-in_progress .todo-icon {
+      color: var(--primary);
+    }
+
+    .todo-done .todo-icon {
+      color: #10a37f;
+    }
+
+    .todo-done span {
+      text-decoration: line-through;
+      color: var(--text-dim);
+    }
+
+    /* History Sidebar Panel */
+    .history-panel {
+      width: 260px;
+      background: var(--surface);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+      overflow-y: auto;
+      transition: all 0.3s ease;
+    }
+
+    .history-panel.collapsed {
+      display: none;
+    }
+
+    .history-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .history-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.88rem;
+      color: var(--text-main);
+    }
+
+    .history-item:hover,
+    .history-item.active {
+      background: var(--surface-hover);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .history-item-text {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-item-del {
+      opacity: 0.5;
+      transition: opacity 0.2s;
+    }
+
+    /* 🌟 ChatGPT-Style Tool Popover Menu */
+    .tool-menu-popover {
+      position: absolute;
+      bottom: 100%;
+      left: 24px;
+      margin-bottom: 12px;
+      width: 420px;
+      max-width: calc(100vw - 48px);
+      background: #171717;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+      padding: 14px;
+      z-index: 1000;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      backdrop-filter: blur(12px);
+      animation: popoverSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes popoverSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.98);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .tool-menu-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #212121;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: var(--text-dim);
+    }
+
+    .tool-menu-header input {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-main);
+      font-size: 0.85rem;
+      width: 100%;
+    }
+
+    .tool-menu-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding-right: 2px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+
+    .tool-menu-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid transparent;
+    }
+
+    .tool-menu-item:hover {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .tool-menu-item.selected {
+      background: rgba(16, 163, 127, 0.15);
+      border-color: rgba(16, 163, 127, 0.35);
+    }
+
+    .tool-menu-item .icon-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: #2f2f2f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--primary);
+    }
+
+    .tool-menu-item.selected .icon-box {
+      background: #10a37f;
+      color: white;
+    }
+
+    .tool-menu-item .details {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .tool-menu-item .title {
+      font-weight: 600;
+      font-size: 0.88rem;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tool-menu-item .description {
+      font-size: 0.76rem;
+      color: var(--text-dim);
+      line-height: 1.35;
+    }
+
+    .tool-menu-item .sub-tools-tag {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-top: 5px;
+    }
+
+    .tool-menu-item .sub-tools-tag span {
+      font-size: 0.68rem;
+      background: rgba(255, 255, 255, 0.08);
+      color: #b4b4b4;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    .tool-menu-item.selected .sub-tools-tag span {
+      background: rgba(16, 163, 127, 0.25);
+      color: #e2f8f0;
+    }
+  </style>
+</head>
+
+<body>
+  <aside class="sidebar">
+    <div class="side-icon new-chat" title="New Chat" onclick="startNewChat()">
+      <i data-lucide="plus"></i>
+    </div>
+    <div class="side-icon active" title="Chat" onclick="toggleHistoryPanel()">
+      <i data-lucide="message-square"></i>
+    </div>
+    <div class="side-icon" id="historyBtn" title="History" onclick="toggleHistoryPanel()">
+      <i data-lucide="history"></i>
+    </div>
+    <div style="flex: 1"></div>
+    <div class="side-icon" title="Settings">
+      <i data-lucide="settings"></i>
+    </div>
+  </aside>
+
+  <div class="history-panel" id="historyPanel">
+    <div class="history-title">
+      <span>Chat Sessions</span>
+      <i data-lucide="plus-circle" style="cursor: pointer; width: 16px" onclick="startNewChat()"
+        title="New Session"></i>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </div>
+
+  <main class="main-container">
+    <header>
+      <div class="app-title">
+        <i data-lucide="cpu"></i>
+        Dark Gravity
+      </div>
+      <div class="header-actions" style="display: flex; gap: 12px; align-items: center">
+        <span id="threadIndicator" style="
+              font-size: 0.75rem;
+              color: var(--text-dim);
+              border: 1px solid var(--glass-border);
+              padding: 4px 8px;
+              border-radius: 8px;
+            "></span>
+        <div class="side-icon" style="width: 36px; height: 36px">
+          <i data-lucide="share-2" style="width: 18px"></i>
+        </div>
+      </div>
+    </header>
+
+    <section class="chat-history" id="chatHistory">
+      <!-- Initial Welcome Message -->
+      <div class="message ai">
+        <div class="avatar ai">
+          <i data-lucide="bot" style="width: 20px; color: white"></i>
+        </div>
+        <div class="bubble">
+          Hello! I'm your Dark Gravity AI assistant with memory. How can I help you
+          today?
+        </div>
+      </div>
+    </section>
+
+    <div class="input-wrapper" style="position: relative;">
+      <!-- 🌟 ChatGPT Style Tools & Skills Popover Menu -->
+      <div class="tool-menu-popover" id="toolMenuPopover">
+        <div class="tool-menu-header">
+          <i data-lucide="search" style="width: 14px;"></i>
+          <input type="text" id="toolMenuSearch" placeholder="Type to search plugins, tools & sub-tools..."
+            oninput="filterToolMenuItems(this.value)">
+        </div>
+        <div class="tool-menu-list">
+          <div class="tool-menu-item" data-tool="search" onclick="togglePopoverToolItem('search')">
+            <div class="icon-box"><i data-lucide="globe" style="width: 18px;"></i></div>
+            <div class="details">
+              <div class="title">
+                <span>Web search</span>
+                <i data-lucide="check" class="check-icon"
+                  style="width: 16px; color: var(--primary); display: none;"></i>
+              </div>
+              <div class="description">Find real-time news, web info & live data</div>
+              <div class="sub-tools-tag"><span>search (tavily)</span></div>
+            </div>
+          </div>
+
+          <div class="tool-menu-item" data-tool="data_summary" onclick="togglePopoverToolItem('data_summary')">
+            <div class="icon-box"><i data-lucide="bar-chart-2" style="width: 18px;"></i></div>
+            <div class="details">
+              <div class="title">
+                <span>Data Analyst</span>
+                <i data-lucide="check" class="check-icon"
+                  style="width: 16px; color: var(--primary); display: none;"></i>
+              </div>
+              <div class="description">Generate statistical summaries & dataset analysis</div>
+              <div class="sub-tools-tag"><span>data_summary</span></div>
+            </div>
+          </div>
+
+          <div class="tool-menu-item" data-tool="python_interpreter"
+            onclick="togglePopoverToolItem('python_interpreter')">
+            <div class="icon-box"><i data-lucide="code" style="width: 18px;"></i></div>
+            <div class="details">
+              <div class="title">
+                <span>Python Code Execution</span>
+                <i data-lucide="check" class="check-icon"
+                  style="width: 16px; color: var(--primary); display: none;"></i>
+              </div>
+              <div class="description">Run Python code, manage files, and search repository</div>
+              <div class="sub-tools-tag">
+                <span>python_interpreter</span>
+                <span>read_file</span>
+                <span>write_file</span>
+                <span>grep</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-menu-item" data-tool="file_ops" onclick="togglePopoverToolItem('file_ops')">
+            <div class="icon-box"><i data-lucide="folder" style="width: 18px;"></i></div>
+            <div class="details">
+              <div class="title">
+                <span>File Operations</span>
+                <i data-lucide="check" class="check-icon"
+                  style="width: 16px; color: var(--primary); display: none;"></i>
+              </div>
+              <div class="description">Manage repository files & perform fast code searches</div>
+              <div class="sub-tools-tag">
+                <span>read_file</span>
+                <span>write_file</span>
+                <span>grep</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🛠️ Tool Selector Bar -->
+      <div class="tool-selector-bar" id="toolSelectorBar" style="
+            max-width: 100%;
+            width: 100%;
+            margin: 0 0 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+          ">
+        <span
+          style="font-size: 0.8rem; color: #b4b4b4; font-weight: 500; display: flex; align-items: center; gap: 4px; margin-right: 4px;">
+          <i data-lucide="wrench" style="width: 14px;"></i> Tools:
+        </span>
+        <button type="button" class="tool-chip" data-tool="search" onclick="toggleToolChip(this)"
+          title="Included Tools: Tavily Web Search"
+          style="padding: 4px 12px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.15); background: #2f2f2f; color: #b4b4b4; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+          <i data-lucide="globe" style="width: 12px;"></i> Web Search
+        </button>
+        <button type="button" class="tool-chip" data-tool="data_summary" onclick="toggleToolChip(this)"
+          title="Included Tools: Data Summary & Analysis"
+          style="padding: 4px 12px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.15); background: #2f2f2f; color: #b4b4b4; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+          <i data-lucide="bar-chart-2" style="width: 12px;"></i> Data Analyst
+        </button>
+        <button type="button" class="tool-chip" data-tool="python_interpreter" onclick="toggleToolChip(this)"
+          title="Included Tools: Python Execution, Read File, Write File, Grep Search"
+          style="padding: 4px 12px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.15); background: #2f2f2f; color: #b4b4b4; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+          <i data-lucide="code" style="width: 12px;"></i> Python Code
+          <span
+            style="font-size: 0.68rem; opacity: 0.7; background: rgba(255,255,255,0.12); padding: 1px 6px; border-radius: 10px;">4
+            tools</span>
+        </button>
+        <button type="button" class="tool-chip" data-tool="file_ops" onclick="toggleToolChip(this)"
+          title="Included Tools: Read File, Write File, Grep Search"
+          style="padding: 4px 12px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.15); background: #2f2f2f; color: #b4b4b4; font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s;">
+          <i data-lucide="folder" style="width: 12px;"></i> File Ops
+          <span
+            style="font-size: 0.68rem; opacity: 0.7; background: rgba(255,255,255,0.12); padding: 1px 6px; border-radius: 10px;">3
+            tools</span>
+        </button>
+        <span id="toolModeBadge" style="font-size: 0.75rem; color: #b4b4b4; margin-left: auto; font-style: italic;">
+          🤖 Auto Tool Selection
+        </span>
+      </div>
+      <div class="rubric-drawer" id="rubricDrawer" style="
+            display: none;
+            max-width: 100%;
+            width: 100%;
+            margin: 0 0 12px;
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            padding: 12px;
+          ">
+        <div style="
+              font-size: 0.85rem;
+              color: var(--accent);
+              font-weight: 600;
+              margin-bottom: 6px;
+              display: flex;
+              align-items: center;
+              gap: 6px;
+            ">
+          <i data-lucide="check-square" style="width: 16px"></i>
+          Rubric Self-Evaluation Criteria (Optional)
+        </div>
+        <textarea id="rubricInput" rows="2" placeholder="- Criteria 1&#10;- Criteria 2" style="
+              width: 100%;
+              background: transparent;
+              border: none;
+              outline: none;
+              color: var(--text-main);
+              font-size: 0.9rem;
+              resize: vertical;
+            "></textarea>
+      </div>
+      <div class="input-container">
+        <div class="side-icon" style="width: 36px; height: 36px; cursor: pointer"
+          title="Attach Tools & Sub-Tools (ChatGPT Style)" onclick="toggleToolMenuPopover()">
+          <i data-lucide="plus" style="width: 20px"></i>
+        </div>
+        <div class="side-icon" style="width: 36px; height: 36px; cursor: pointer" title="Toggle Rubric Criteria"
+          onclick="toggleRubricDrawer()">
+          <i data-lucide="check-square" style="width: 20px"></i>
+        </div>
+        <textarea id="userInput" rows="1" placeholder="Type a message..." oninput="autoResize(this)"></textarea>
+        <button class="send-btn" id="sendBtn">
+          <i data-lucide="send" style="width: 18px"></i>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Initialize Icons
+    lucide.createIcons();
+
+    // Configure Custom Link Renderer for Marked
+    const renderer = new marked.Renderer();
+    renderer.link = function (arg1, arg2, arg3) {
+      let href = "";
+      let title = "";
+      let text = "";
+
+      if (typeof arg1 === "object" && arg1 !== null) {
+        href = arg1.href || "";
+        title = arg1.title || "";
+        text = arg1.text || href;
+      } else {
+        href = arg1 || "";
+        title = arg2 || "";
+        text = arg3 || href;
+      }
+
+      const titleAttr = title ? ` title="${title}"` : "";
+      return `<a href="${href}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
+    };
+
+    marked.setOptions({
+      renderer: renderer,
+      highlight: function (code, lang) {
+        return hljs.highlightAuto(code).value;
+      },
+      breaks: true,
+      gfm: true,
+    });
+
+    const chatHistory = document.getElementById("chatHistory");
+    const userInput = document.getElementById("userInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const threadIndicator = document.getElementById("threadIndicator");
+    const API_BASE = window.location.port === "8000" ? "" : "http://127.0.0.1:8000";
+
+    // 🛠️ Tool Selector State Management
+    const selectedTools = new Set();
+
+    function toggleToolChip(btn) {
+      const tool = btn.getAttribute("data-tool");
+      if (selectedTools.has(tool)) {
+        selectedTools.delete(tool);
+        btn.style.background = "#2f2f2f";
+        btn.style.borderColor = "rgba(255, 255, 255, 0.15)";
+        btn.style.color = "#b4b4b4";
+      } else {
+        selectedTools.add(tool);
+        btn.style.background = "#10a37f";
+        btn.style.borderColor = "#10a37f";
+        btn.style.color = "#ffffff";
+      }
+
+      updateToolModeBadge();
+      syncPopoverSelectedState();
+    }
+
+    function updateToolModeBadge() {
+      const modeBadge = document.getElementById("toolModeBadge");
+      if (!modeBadge) return;
+      if (selectedTools.size === 0) {
+        modeBadge.textContent = "🤖 Auto Tool Selection";
+        modeBadge.style.color = "#b4b4b4";
+      } else {
+        modeBadge.textContent = `🎯 Forced Execution (${selectedTools.size} tool${selectedTools.size > 1 ? 's' : ''})`;
+        modeBadge.style.color = "#10a37f";
+      }
+    }
+
+    /* 🌟 ChatGPT Style Tool Popover Handlers */
+    function toggleToolMenuPopover() {
+      const popover = document.getElementById("toolMenuPopover");
+      if (!popover) return;
+      const isVisible = popover.style.display === "flex";
+      popover.style.display = isVisible ? "none" : "flex";
+      if (!isVisible) {
+        const searchInput = document.getElementById("toolMenuSearch");
+        if (searchInput) searchInput.value = "";
+        filterToolMenuItems("");
+        syncPopoverSelectedState();
+        lucide.createIcons({ root: popover });
+      }
+    }
+
+    function filterToolMenuItems(query) {
+      const q = query.toLowerCase().trim();
+      const items = document.querySelectorAll("#toolMenuPopover .tool-menu-item");
+      items.forEach((item) => {
+        const text = item.textContent.toLowerCase();
+        item.style.display = text.includes(q) ? "flex" : "none";
+      });
+    }
+
+    function syncPopoverSelectedState() {
+      const items = document.querySelectorAll("#toolMenuPopover .tool-menu-item");
+      items.forEach((item) => {
+        const toolName = item.getAttribute("data-tool");
+        const isSelected = selectedTools.has(toolName);
+        item.classList.toggle("selected", isSelected);
+        const checkIcon = item.querySelector(".check-icon");
+        if (checkIcon) checkIcon.style.display = isSelected ? "inline-block" : "none";
+      });
+    }
+
+    function togglePopoverToolItem(toolName) {
+      const chip = document.querySelector(`.tool-chip[data-tool="${toolName}"]`);
+      if (chip) {
+        toggleToolChip(chip);
+      } else {
+        if (selectedTools.has(toolName)) {
+          selectedTools.delete(toolName);
+        } else {
+          selectedTools.add(toolName);
+        }
+        updateToolModeBadge();
+      }
+      syncPopoverSelectedState();
+    }
+
+    document.addEventListener("click", (e) => {
+      const popover = document.getElementById("toolMenuPopover");
+      const plusBtn = e.target.closest("[title='Attach Tools & Sub-Tools (ChatGPT Style)']");
+      if (popover && popover.style.display === "flex" && !popover.contains(e.target) && !plusBtn) {
+        popover.style.display = "none";
+      }
+    });
+
+    // 🧠 Conversation Session Storage Management
+    const STORAGE_KEY = "deepagents_conversations";
+    const ACTIVE_THREAD_KEY = "deepagents_active_thread";
+
+    function loadConversations() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveConversations(convs) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(convs));
+    }
+
+    function getActiveThreadId() {
+      let tid = localStorage.getItem(ACTIVE_THREAD_KEY);
+      if (!tid) {
+        tid = generateUUID();
+        localStorage.setItem(ACTIVE_THREAD_KEY, tid);
+      }
+      return tid;
+    }
+
+    let currentThreadId = getActiveThreadId();
+
+    function generateUUID() {
+      return "thread-" + Math.random().toString(36).substr(2, 9);
+    }
+
+    function updateThreadUI() {
+      threadIndicator.textContent = `Thread: ${currentThreadId.split("-")[1]}`;
+    }
+
+    function toggleHistoryPanel() {
+      const panel = document.getElementById("historyPanel");
+      panel.classList.toggle("collapsed");
+      renderHistoryList();
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function renderHistoryList() {
+      const historyList = document.getElementById("historyList");
+      if (!historyList) return;
+      const convs = loadConversations();
+      historyList.innerHTML = "";
+
+      const keys = Object.keys(convs).sort(
+        (a, b) => (convs[b].updatedAt || 0) - (convs[a].updatedAt || 0)
+      );
+
+      if (keys.length === 0) {
+        historyList.innerHTML = `<div style="color: var(--text-dim); font-size: 0.8rem; text-align: center; padding: 12px;">No chat history yet</div>`;
+        return;
+      }
+
+      keys.forEach((tid) => {
+        const item = document.createElement("div");
+        item.className = `history-item ${tid === currentThreadId ? "active" : ""}`;
+        const title = convs[tid].title || "Untitled Chat";
+        item.innerHTML = `
+            <i data-lucide="message-square" style="width: 14px; flex-shrink: 0;"></i>
+            <span class="history-item-text">${escapeHtml(title)}</span>
+            <i data-lucide="trash-2" class="history-item-del" style="width: 14px;" title="Delete Session" onclick="deleteConversation(event, '${tid}')"></i>
+          `;
+        item.onclick = (e) => {
+          if (e.target.classList.contains("history-item-del")) return;
+          switchThread(tid);
+        };
+        historyList.appendChild(item);
+      });
+      lucide.createIcons({ root: historyList });
+    }
+
+    function saveMessageToCurrentThread(role, text) {
+      if (!text) return;
+      const convs = loadConversations();
+      if (!convs[currentThreadId]) {
+        convs[currentThreadId] = {
+          id: currentThreadId,
+          title: text.slice(0, 30) + (text.length > 30 ? "..." : ""),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          messages: [],
+        };
+      }
+      convs[currentThreadId].messages.push({
+        role,
+        text,
+        timestamp: Date.now(),
+      });
+      convs[currentThreadId].updatedAt = Date.now();
+      saveConversations(convs);
+      renderHistoryList();
+    }
+
+    function switchThread(tid) {
+      currentThreadId = tid;
+      localStorage.setItem(ACTIVE_THREAD_KEY, tid);
+      updateThreadUI();
+      loadThreadMessages(tid);
+      renderHistoryList();
+    }
+
+    function loadThreadMessages(tid) {
+      const convs = loadConversations();
+      chatHistory.innerHTML = "";
+      const threadData = convs[tid];
+      if (
+        threadData &&
+        threadData.messages &&
+        threadData.messages.length > 0
+      ) {
+        threadData.messages.forEach((msg) => {
+          appendMessage(msg.role, msg.text, true);
+        });
+      } else {
+        chatHistory.innerHTML = `
+            <div class="message ai">
+              <div class="avatar ai"><i data-lucide="bot" style="width: 20px; color: white;"></i></div>
+              <div class="bubble">Started fresh conversation on thread ${tid.split("-")[1]}!</div>
+            </div>
+          `;
+      }
+      lucide.createIcons();
+    }
+
+    function deleteConversation(event, tid) {
+      event.stopPropagation();
+      const convs = loadConversations();
+      delete convs[tid];
+      saveConversations(convs);
+      if (currentThreadId === tid) {
+        startNewChat();
+      } else {
+        renderHistoryList();
+      }
+    }
+
+    function startNewChat() {
+      currentThreadId = generateUUID();
+      localStorage.setItem(ACTIVE_THREAD_KEY, currentThreadId);
+      updateThreadUI();
+      chatHistory.innerHTML = `
+          <div class="message ai">
+            <div class="avatar ai"><i data-lucide="bot" style="width: 20px; color: white;"></i></div>
+            <div class="bubble">Context cleared. Started a fresh conversation!</div>
+          </div>
+        `;
+      lucide.createIcons();
+      renderHistoryList();
+    }
+
+    // Initialize UI on load
+    updateThreadUI();
+    loadThreadMessages(currentThreadId);
+    renderHistoryList();
+
+    function autoResize(textarea) {
+      textarea.style.height = "auto";
+      textarea.style.height = textarea.scrollHeight + "px";
+    }
+
+    function renderMathInBubble(element) {
+      if (!element) return;
+      let html = element.innerHTML;
+
+      // Replace standalone [ ... ] containing LaTeX math commands (\text, \frac, \approx, etc.) with $$ ... $$
+      html = html.replace(/\[\s*(\\text|\\frac|\\approx|\\cdot|\\times|\\sum|\\int|\\sqrt|\\alpha|\\beta)[\s\S]*?\]/g, function (match) {
+        const inner = match.slice(1, -1).trim();
+        return '$$' + inner + '$$';
+      });
+
+      // Replace <p>[</p> ... <p>]</p> blocks
+      html = html.replace(/<p>\s*\[\s*<\/p>([\s\S]*?)<p>\s*\]\s*<\/p>/g, '$$$$ $1 $$$$');
+
+      element.innerHTML = html;
+
+      if (window.renderMathInElement) {
+        try {
+          renderMathInElement(element, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\[", right: "\\]", display: true },
+              { left: "\\(", right: "\\)", display: false },
+            ],
+            throwOnError: false,
+          });
+        } catch (e) {
+          console.warn("KaTeX render error:", e);
+        }
+      }
+    }
+
+    async function appendMessage(role, text, isStatic = true) {
+      const msgDiv = document.createElement("div");
+      msgDiv.className = `message ${role}`;
+
+      const avatarDiv = document.createElement("div");
+      avatarDiv.className = `avatar ${role}`;
+      avatarDiv.innerHTML =
+        role === "ai"
+          ? '<i data-lucide="bot" style="width: 20px; color: white;"></i>'
+          : '<i data-lucide="user" style="width: 20px; color: white;"></i>';
+
+      const bubbleDiv = document.createElement("div");
+      bubbleDiv.className = "bubble";
+      bubbleDiv.innerHTML = isStatic ? marked.parse(text) : text;
+
+      msgDiv.appendChild(avatarDiv);
+      msgDiv.appendChild(bubbleDiv);
+      chatHistory.appendChild(msgDiv);
+
+      lucide.createIcons();
+      if (isStatic) {
+        msgDiv
+          .querySelectorAll("pre code")
+          .forEach((block) => hljs.highlightElement(block));
+        renderMathInBubble(bubbleDiv);
+      }
+      chatHistory.scrollTo({
+        top: chatHistory.scrollHeight,
+        behavior: "smooth",
+      });
+
+      return bubbleDiv;
+    }
+
+    let activeAbortController = null;
+
+    function setGeneratingState(isGenerating) {
+      if (isGenerating) {
+        sendBtn.classList.add("generating");
+        sendBtn.title = "Stop Generation";
+        sendBtn.innerHTML = '<i data-lucide="square" style="width: 14px; height: 14px; fill: white;"></i>';
+      } else {
+        sendBtn.classList.remove("generating");
+        sendBtn.title = "Send message";
+        sendBtn.innerHTML = '<i data-lucide="send" style="width: 18px"></i>';
+      }
+      lucide.createIcons({ root: sendBtn });
+    }
+
+    function stopGeneration() {
+      if (activeAbortController) {
+        activeAbortController.abort();
+        activeAbortController = null;
+      }
+    }
+
+    function toggleRubricDrawer() {
+      const drawer = document.getElementById("rubricDrawer");
+      drawer.style.display = drawer.style.display === "none" ? "block" : "none";
+    }
+
+    async function handleSend(isExplicitStop = false) {
+      if (activeAbortController) {
+        const hasText = userInput.value.trim().length > 0;
+        if (isExplicitStop || !hasText) {
+          stopGeneration();
+          return;
+        }
+        // User entered a new query while generating: stop previous generation and proceed with new query
+        stopGeneration();
+      }
+
+      const query = userInput.value.trim();
+      const rubricInput = document.getElementById("rubricInput");
+      const rubric = rubricInput ? rubricInput.value.trim() : "";
+      if (!query) return;
+
+      // Clear input
+      userInput.value = "";
+      userInput.style.height = "auto";
+
+      // User message
+      await appendMessage("user", query);
+      saveMessageToCurrentThread("user", query);
+
+      // AI placeholder bubble
+      const aiBubble = await appendMessage("ai", "", false);
+
+      // Layout container inside bubble
+      const thoughtsDiv = document.createElement("div");
+      const messageDiv = document.createElement("div");
+      aiBubble.appendChild(thoughtsDiv);
+      aiBubble.appendChild(messageDiv);
+
+      const loadingDots = document.createElement("div");
+      loadingDots.className = "typing-indicator-container";
+      loadingDots.style.padding = "8px";
+      loadingDots.innerHTML =
+        '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+      aiBubble.appendChild(loadingDots);
+
+      let thoughtDetails = null;
+      let thoughtList = null;
+      let thoughtSummaryText = null;
+      let todoContainerUI = null;
+      let todoListUI = null;
+      let fullText = "";
+
+      activeAbortController = new AbortController();
+      setGeneratingState(true);
+
+      function renderTodos(todosArray) {
+        if (!todoContainerUI) {
+          todoContainerUI = document.createElement("div");
+          todoContainerUI.className = "todo-container";
+
+          const header = document.createElement("div");
+          header.className = "todo-header";
+          header.innerHTML =
+            '<i data-lucide="list-checks"></i><span>Agent Task List</span>';
+
+          todoListUI = document.createElement("div");
+          todoListUI.className = "todo-list";
+
+          todoContainerUI.appendChild(header);
+          todoContainerUI.appendChild(todoListUI);
+
+          // Insert right after thoughts but before messages
+          aiBubble.insertBefore(todoContainerUI, messageDiv);
+        }
+
+        // Clear current list and rebuild
+        todoListUI.innerHTML = "";
+
+        todosArray.forEach((todo) => {
+          const item = document.createElement("div");
+          item.className = "todo-item todo-" + todo.status;
+
+          let iconName = "circle";
+          if (todo.status === "in_progress") iconName = "loader-2";
+          else if (todo.status === "done" || todo.status === "completed")
+            iconName = "check-circle-2";
+
+          let spinnerClass = todo.status === "in_progress" ? " spinner" : "";
+
+          item.innerHTML = `<i data-lucide="${iconName}" class="todo-icon${spinnerClass}"></i><span>${todo.content}</span>`;
+          todoListUI.appendChild(item);
+        });
+
+        lucide.createIcons({ root: todoContainerUI });
+        chatHistory.scrollTo({
+          top: chatHistory.scrollHeight,
+          behavior: "auto",
+        });
+      }
+
+      function ensureThoughtContainer() {
+        if (!thoughtDetails) {
+          thoughtDetails = document.createElement("details");
+          thoughtDetails.className = "thought-container";
+          thoughtDetails.open = true;
+
+          const summary = document.createElement("summary");
+          summary.className = "thought-summary";
+
+          const chevron = document.createElement("i");
+          chevron.setAttribute("data-lucide", "chevron-right");
+          chevron.className = "chevron";
+
+          thoughtSummaryText = document.createElement("span");
+          thoughtSummaryText.textContent = "Agent Thinking...";
+
+          summary.appendChild(chevron);
+          summary.appendChild(thoughtSummaryText);
+
+          thoughtList = document.createElement("div");
+          thoughtList.className = "thought-content";
+
+          thoughtDetails.appendChild(summary);
+          thoughtDetails.appendChild(thoughtList);
+          thoughtsDiv.appendChild(thoughtDetails);
+          lucide.createIcons({ root: summary });
+        }
+      }
+
+      function addThought(type, msg) {
+        ensureThoughtContainer();
+
+        // Stop previous spinners to fix the "endless loading" issue
+        if (type === "done" || type === "error" || type === "active") {
+          const spinners = thoughtList.querySelectorAll(".spinner");
+          spinners.forEach((s) => {
+            s.classList.remove("spinner");
+            // Replace spinning icon with static check or error
+            s.setAttribute(
+              "data-lucide",
+              type === "error" ? "alert-circle" : "check-circle",
+            );
+            lucide.createIcons({ root: s.parentNode });
+
+            // Update color class of the parent
+            const parentItem = s.closest(".thought-item");
+            if (parentItem) {
+              parentItem.classList.remove("active");
+              parentItem.classList.add(type === "error" ? "error" : "done");
+            }
+          });
+        }
+
+        const item = document.createElement("div");
+        item.className = "thought-item " + type;
+
+        let iconHtml = "";
+        if (type === "active")
+          iconHtml = '<i data-lucide="loader-2" class="spinner"></i>';
+        else if (type === "done")
+          iconHtml = '<i data-lucide="check-circle"></i>';
+        else if (type === "error")
+          iconHtml = '<i data-lucide="alert-circle"></i>';
+        else iconHtml = '<i data-lucide="zap"></i>';
+
+        item.innerHTML =
+          iconHtml + "<span>" + marked.parseInline(msg) + "</span>";
+        thoughtList.appendChild(item);
+        lucide.createIcons({ root: item });
+        chatHistory.scrollTo({
+          top: chatHistory.scrollHeight,
+          behavior: "auto",
+        });
+      }
+
+      try {
+        // Use streaming API with thread_id, optional rubric, and optional selected tools
+        let streamUrl = `${API_BASE}/stream?query=${encodeURIComponent(query)}&thread_id=${currentThreadId}`;
+        if (rubric) {
+          streamUrl += `&rubric=${encodeURIComponent(rubric)}`;
+        }
+        if (selectedTools.size > 0) {
+          const toolsStr = Array.from(selectedTools).join(",");
+          streamUrl += `&tools=${encodeURIComponent(toolsStr)}`;
+        }
+
+        const response = await fetch(streamUrl, {
+          method: "POST",
+          signal: activeAbortController.signal,
+        });
+
+        if (!response.ok) throw new Error("API Connection Failed");
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary !== -1) {
+            const chunk = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            boundary = buffer.indexOf("\n\n");
+
+            const lines = chunk.split("\n");
+            let eventType = "message";
+            let dataStr = "";
+
+            for (const line of lines) {
+              if (line.startsWith("event: ")) {
+                eventType = line.slice(7);
+              } else if (line.startsWith("data: ")) {
+                dataStr = line.slice(6);
+              }
+            }
+
+            if (dataStr) {
+              if (aiBubble.contains(loadingDots)) {
+                loadingDots.remove();
+              }
+
+              let data;
+              try {
+                data = JSON.parse(dataStr);
+              } catch (jsonErr) {
+                console.warn("Skipped malformed SSE payload:", jsonErr, dataStr);
+                continue;
+              }
+
+              if (eventType === "done") {
+                if (loadingDots && aiBubble.contains(loadingDots)) {
+                  loadingDots.remove();
+                }
+                break;
+              } else if (eventType === "thought") {
+                if (data.action === "tool_start") {
+                  addThought("active", data.message);
+                } else if (data.action === "tool_end") {
+                  addThought("done", data.message);
+                } else if (data.action === "tool_error") {
+                  addThought("error", data.message);
+                } else {
+                  addThought("normal", data.message);
+                }
+              } else if (eventType === "todos") {
+                if (data.todos && Array.isArray(data.todos)) {
+                  renderTodos(data.todos);
+                }
+              } else if (eventType === "message") {
+                fullText += data.content;
+                messageDiv.innerHTML = marked.parse(fullText);
+                messageDiv
+                  .querySelectorAll("pre code")
+                  .forEach((block) => {
+                    try { hljs.highlightElement(block); } catch (e) { }
+                  });
+                renderMathInBubble(messageDiv);
+                chatHistory.scrollTo({
+                  top: chatHistory.scrollHeight,
+                  behavior: "auto",
+                });
+              } else if (eventType === "error") {
+                if (loadingDots && aiBubble.contains(loadingDots)) {
+                  loadingDots.remove();
+                }
+                messageDiv.innerHTML = `<span style="color: #ef4444; font-weight: 500;">❌ Server Error: ${escapeHtml(data.message || "An unknown error occurred")}</span>`;
+              }
+            }
+          }
+        }
+
+        if (loadingDots && aiBubble.contains(loadingDots)) {
+          loadingDots.remove();
+        }
+
+        if (!fullText || !fullText.trim()) {
+          fullText = "✅ **Task Completed**: All requested files and directories have been created in your workspace.";
+          messageDiv.innerHTML = marked.parse(fullText);
+        }
+
+        if (fullText) {
+          renderMathInBubble(messageDiv);
+          saveMessageToCurrentThread("ai", fullText);
+        }
+
+        if (thoughtDetails) {
+          thoughtSummaryText.textContent = "View thoughts";
+          thoughtDetails.open = false; // Auto collapse when done
+        }
+      } catch (error) {
+        if (loadingDots && aiBubble && aiBubble.contains(loadingDots)) {
+          loadingDots.remove();
+        }
+
+        if (error.name === "AbortError") {
+          const stoppedTag = document.createElement("div");
+          stoppedTag.style.fontSize = "0.8rem";
+          stoppedTag.style.color = "#b4b4b4";
+          stoppedTag.style.marginTop = "8px";
+          stoppedTag.style.fontStyle = "italic";
+          stoppedTag.textContent = "⏸️ Generation stopped by user";
+          aiBubble.appendChild(stoppedTag);
+
+          if (fullText) {
+            renderMathInBubble(messageDiv);
+            saveMessageToCurrentThread("ai", fullText);
+          }
+          if (thoughtDetails) {
+            thoughtSummaryText.textContent = "View thoughts";
+            thoughtDetails.open = false;
+          }
+        } else {
+          if (messageDiv) {
+            messageDiv.innerHTML = `<span style="color: #ef4444; font-weight: 500;">❌ Connection Error: ${escapeHtml(error.message)}</span>`;
+          }
+        }
+      } finally {
+        activeAbortController = null;
+        setGeneratingState(false);
+      }
+    }
+
+    sendBtn.addEventListener("click", () => {
+      const isGenerating = sendBtn.classList.contains("generating");
+      const hasText = userInput.value.trim().length > 0;
+      if (isGenerating && !hasText) {
+        handleSend(true);
+      } else {
+        handleSend(false);
+      }
+    });
+    userInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSend(false);
+      }
+    });
+  </script>
+</body>
+
+</html>

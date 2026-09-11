@@ -1,0 +1,9 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "researcher": "./app/subagents/research.py:graph",
+    "coder": "./app/subagents/coder.py:graph",
+    "analyst": "./app/subagents/analyst.py:graph"
+  },
+  "env": ".env"
+}
