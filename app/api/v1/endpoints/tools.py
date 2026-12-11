@@ -15,8 +15,18 @@ def list_tools():
     tools = [
         ToolInfo(
             name="search",
-            description="Searches the web via Tavily API for up-to-date information, news, and external sources.",
-            parameters={"query": "str"},
+            description="Searches the live web using Tavily AI Search (with DuckDuckGo fallback) for up-to-date news, stock info, and facts.",
+            parameters={"query": "str", "max_results": "int"},
+        ),
+        ToolInfo(
+            name="fetch_webpage",
+            description="Reads full webpage text from a URL when search snippets need deeper details.",
+            parameters={"url": "str"},
+        ),
+        ToolInfo(
+            name="get_current_datetime",
+            description="Returns the exact live current date, day of week, and time in IST/UTC.",
+            parameters={"timezone_name": "str"},
         ),
     ]
     return tools

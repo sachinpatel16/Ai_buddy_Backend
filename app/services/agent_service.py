@@ -14,6 +14,7 @@ from typing import Optional, Any, Dict, List
 from app.middleware.summarize import memory_manager
 from app.middleware.guardrails import InputGuardrail, OutputGuardrail
 from app.core.config import settings
+from app.core.context import get_live_time_banner
 from app.core.prompt_registry import PromptRegistry
 from app.services.memory_service import memory_service
 import logging
@@ -80,14 +81,16 @@ class AgentService:
         search_triggers = [
             # English
             "search", "google", "lookup", "news", "latest", "trending", "trend", "current", "today",
-            "weather", "temperature", "forecast", "score", "match", "live", "price", "stock", "rate",
+            "weather", "temperature", "forecast", "score", "match", "live", "price", "stock", "share", "rate",
+            "nse", "bse", "nifty", "sensex", "ipo", "crypto", "bitcoin", "time", "date", "day",
             "release", "movie", "movies", "cinema", "theater", "theatre", "film", "films", "box office",
             "who is", "who won", "what is", "where is", "when is", "how much", "find", "url", "http", "https",
+            "explain", "detail", "verify", "compare",
             # Hindi / Hinglish
             "aaj", "abhi", "taza", "khabar", "samachar", "mausam", "bhav", "dam", "kaun", "kab",
             "kaha", "kahan", "kya chal raha", "kya hua", "bata", "batao", "bata na", "bata de",
             "dhoondo", "dhoondh", "pata karo", "check karo", "konsi", "kon si", "kaunsi", "kaun si",
-            "kiska", "kisne", "trending me", "top 10", "list"
+            "kiska", "kisne", "trending me", "top 10", "list", "tarikh", "samay", "kitne baje", "baat kar raha"
         ]
 
         all_triggers = search_triggers
@@ -119,7 +122,7 @@ class AgentService:
         Builds the conversation messages augmented with Sage AI Buddy persona
         and long-term memory vault context.
         """
-        system_parts = [PromptRegistry.main_prompt()]
+        system_parts = [PromptRegistry.main_prompt(), get_live_time_banner()]
         try:
             from app.db.session import SessionLocal
             with SessionLocal() as db:

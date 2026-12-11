@@ -181,7 +181,7 @@ class DeepAgentBuilder:
                     "description", "Deep research analyst for online research, current events, and web searching."
                 ),
                 "system_prompt": PromptRegistry.subagent_prompt("researcher"),
-                "tools": [self.search_tool.search],
+                "tools": self.search_tool.all_tools,
                 "skills": ["skills/research-skill"],
                 "model": ModelProvider.get_model(),
             },
@@ -198,7 +198,9 @@ class DeepAgentBuilder:
         )
 
         all_tools_map = {
-            "search": [self.search_tool.search],
+            "search": [self.search_tool.search, self.search_tool.fetch_webpage, self.search_tool.get_current_datetime],
+            "fetch_webpage": [self.search_tool.fetch_webpage],
+            "get_current_datetime": [self.search_tool.get_current_datetime],
         }
 
         active_tools = []
@@ -208,14 +210,14 @@ class DeepAgentBuilder:
             requested_keys = [k.strip() for k in selected_tools.split(",") if k.strip()]
             for key in requested_keys:
                 if key in all_tools_map:
-                    active_tools.extend(all_tools_map[key])
+                    for tool_fn in all_tools_map[key]:
+                        if tool_fn not in active_tools:
+                            active_tools.append(tool_fn)
                     forced_tool_names.append(key)
-        
-        # Fallback to web search tool
+
+        # Fallback to full web research & datetime toolkit
         if not active_tools:
-            active_tools = [
-                self.search_tool.search,
-            ]
+            active_tools = list(self.search_tool.all_tools)
 
         # Inject strict mandate prompt if tools were explicitly forced by the user
         if forced_tool_names:

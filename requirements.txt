@@ -18,6 +18,7 @@ deepagents>=0.6.0
 
 # Tools & Observability
 langchain-community>=0.2.0
+ddgs
 duckduckgo-search>=6.0.0
 tavily-python>=0.3.0
 langsmith>=0.1.0

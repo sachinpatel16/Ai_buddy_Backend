@@ -122,8 +122,18 @@ class AgentTrackingHandler(BaseCallbackHandler):
     ) -> Any:
         """Run when chain (subagent) starts."""
         name = metadata.get("langgraph_node", "Chain") if metadata else "Chain"
-        ignore_nodes = {"model", "tools", "__start__", "SkillsMiddleware.before_agent"}
-        if name not in ignore_nodes and name != "Chain":
+        ignore_nodes = {
+            "model",
+            "tools",
+            "__start__",
+            "SkillsMiddleware.before_agent",
+            "SkillsMiddleware.after_agent",
+            "RubricMiddleware.before_agent",
+            "RubricMiddleware.after_agent",
+            "_ParentNotifierMiddleware.before_agent",
+            "_ParentNotifierMiddleware.after_agent",
+        }
+        if name not in ignore_nodes and name != "Chain" and not name.endswith((".before_agent", ".after_agent")):
             logger.info(f"🤖 [SUBAGENT / NODE START] Active Node: '{name}'")
 
     def on_llm_start(
@@ -319,11 +329,20 @@ class AsyncAgentTrackingHandler(AsyncCallbackHandler):
             "tools",
             "__start__",
             "SkillsMiddleware.before_agent",
+            "SkillsMiddleware.after_agent",
             "PatchToolCallsMiddleware.before_agent",
             "TodoListMiddleware.after_model",
+            "RubricMiddleware.before_agent",
+            "RubricMiddleware.after_agent",
+            "_ParentNotifierMiddleware.before_agent",
+            "_ParentNotifierMiddleware.after_agent",
         }
 
-        if name not in ignore_nodes and name != "Chain":
+        if (
+            name not in ignore_nodes
+            and name != "Chain"
+            and not name.endswith((".before_agent", ".after_agent", ".after_model"))
+        ):
             await self._push_event(
                 "thought",
                 {
