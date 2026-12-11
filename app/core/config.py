@@ -19,8 +19,8 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str | None = None
     OPENROUTER_API_KEY: str | None = None
     TAVILY_API_KEY: str | None = None
-    # TAVILY_API_KEY: str | None = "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"
     GEMINI_API_KEY: str | None = None
+    GOOGLE_API_KEY: str | None = None
 
     # ========================
     # 🔍 LANGSMITH OBSERVABILITY
@@ -35,13 +35,13 @@ class Settings(BaseSettings):
     LANGCHAIN_ENDPOINT: str = "https://api.smith.langchain.com"
 
     # ========================
-    # 🤖 MODEL CONFIG
+    # 🤖 MODEL CONFIG (Gemini Primary)
     # ========================
-    DEFAULT_MODEL: str = "ollama:gpt-oss:120b-cloud"  # Format: provider:model_name
-    # DEFAULT_MODEL: str = "ollama:llama3.1"
+    DEFAULT_MODEL: str = "gemini:gemini-3.5-flash-lite"  # Format: provider:model_name
+    # DEFAULT_MODEL: str = "gemini:gemini-2.5-flash"
+    # DEFAULT_MODEL: str = "gemini:gemini-2.5-pro"
     # DEFAULT_MODEL: str = "openrouter:auto"
     # DEFAULT_MODEL: str = "openai:gpt-4o"
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
     TEMPERATURE: float = 0.2
     MAX_TOKENS: int | None = None
 
@@ -69,10 +69,11 @@ class Settings(BaseSettings):
     STORAGE_PATH: str = "./data"
 
     # ========================
-    # 🔧 FUTURE EXTENSIONS
+    # 🗄️ DATABASE CONFIG
     # ========================
     REDIS_URL: str | None = None
-    DATABASE_URL: str | None = None
+    DATABASE_URL: str = "sqlite:///./data/app.db"
+
 
     # ========================
     # 📝 LOGGING CONFIG

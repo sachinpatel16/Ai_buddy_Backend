@@ -7,10 +7,6 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from app.core.context import ContextBuilder
 from app.core.model_provider import ModelProvider
-from app.middleware.code_interpreter import get_agent_middleware
-from app.tools.analyst_tool import AnalystTool
-# from app.tools.coder_tool import CoderTool
-from app.tools.coder_tool import CoderTool
 from app.tools.search import SearchTool
 
 try:
@@ -21,6 +17,14 @@ except ImportError:
     logging.warning(
         "AsyncSubAgent not available in deepagents; using sync subagent configuration."
     )
+
+try:
+    from deepagents import RubricMiddleware
+    HAS_RUBRIC_MIDDLEWARE = True
+except ImportError:
+    RubricMiddleware = None
+    HAS_RUBRIC_MIDDLEWARE = False
+    logging.warning("RubricMiddleware not available in deepagents.")
 
 
 from app.core.prompt_registry import PromptRegistry
@@ -166,8 +170,6 @@ class DeepAgentBuilder:
     def __init__(self) -> None:
         self.context_builder = ContextBuilder()
         self.search_tool = SearchTool()
-        self.coder_tool = CoderTool()
-        self.analyst_tool = AnalystTool()
         self.checkpointer = InMemorySaver()
         self.root_dir = str(Path(__file__).resolve().parents[2])
 
@@ -176,77 +178,27 @@ class DeepAgentBuilder:
             {
                 "name": "researcher",
                 "description": PromptRegistry.subagent("researcher").get(
-                    "description", "Deep research analyst."
+                    "description", "Deep research analyst for online research, current events, and web searching."
                 ),
                 "system_prompt": PromptRegistry.subagent_prompt("researcher"),
                 "tools": [self.search_tool.search],
                 "skills": ["skills/research-skill"],
                 "model": ModelProvider.get_model(),
             },
-            {
-                "name": "coder",
-                "description": PromptRegistry.subagent("coder").get(
-                    "description", "Python software developer."
-                ),
-                "system_prompt": PromptRegistry.subagent_prompt("coder"),
-                "tools": [
-                    self.coder_tool.python_interpreter,
-                    self.coder_tool.write_file,
-                    self.coder_tool.read_file,
-                    self.coder_tool.grep,
-                ],
-                "skills": ["skills/coding-skill"],
-                "model": ModelProvider.get_model(),
-            },
-            {
-                "name": "analyst",
-                "description": PromptRegistry.subagent("analyst").get(
-                    "description", "Data analyst."
-                ),
-                "system_prompt": PromptRegistry.subagent_prompt("analyst"),
-                "tools": [self.analyst_tool.data_summary],
-                "skills": ["skills/analysis-skill"],
-                "model": ModelProvider.get_model(),
-            },
-            {
-                "name": "writer",
-                "description": PromptRegistry.subagent("writer").get(
-                    "description", "Content writer."
-                ),
-                "system_prompt": PromptRegistry.subagent_prompt("writer"),
-                "tools": [self.search_tool.search],
-                "skills": ["skills/writer-skill"],
-                "model": ModelProvider.get_model(),
-            },
-            {
-                "name": "reviewer",
-                "description": PromptRegistry.subagent("reviewer").get(
-                    "description", "Content reviewer."
-                ),
-                "system_prompt": PromptRegistry.subagent_prompt("reviewer"),
-                "tools": [self.search_tool.search],
-                "skills": ["skills/reviewer-skill"],
-                "model": ModelProvider.get_model(),
-            },
         ]
 
-    def build(self, query: str = "", selected_tools: Optional[str] = None):
+    def build(
+        self,
+        query: str = "",
+        selected_tools: Optional[str] = None,
+        on_rubric_eval: Optional[callable] = None,
+    ):
         context_prompt = self.context_builder.build(
             query, async_enabled=HAS_ASYNC_SUPPORT
         )
 
         all_tools_map = {
             "search": [self.search_tool.search],
-            "python_interpreter": [self.coder_tool.python_interpreter],
-            "read_file": [self.coder_tool.read_file],
-            "write_file": [self.coder_tool.write_file],
-            "grep": [self.coder_tool.grep],
-            "data_summary": [self.analyst_tool.data_summary],
-            "file_ops": [
-                self.coder_tool.write_file,
-                self.coder_tool.read_file,
-                self.coder_tool.grep,
-            ],
         }
 
         active_tools = []
@@ -259,15 +211,10 @@ class DeepAgentBuilder:
                     active_tools.extend(all_tools_map[key])
                     forced_tool_names.append(key)
         
-        # If no explicit selection or invalid tools provided, fallback to all available tools
+        # Fallback to web search tool
         if not active_tools:
             active_tools = [
                 self.search_tool.search,
-                self.coder_tool.python_interpreter,
-                self.coder_tool.write_file,
-                self.coder_tool.read_file,
-                self.coder_tool.grep,
-                self.analyst_tool.data_summary,
             ]
 
         # Inject strict mandate prompt if tools were explicitly forced by the user
@@ -279,7 +226,7 @@ class DeepAgentBuilder:
             )
 
         subagents = self._build_subagents()
-        middleware = get_agent_middleware()
+        model = ModelProvider.get_model()
 
         backend_inst = FilesystemBackend(root_dir=self.root_dir, virtual_mode=False)
         for attr in ["grep", "_grep", "grep_files", "_python_grep", "execute_grep"]:
@@ -291,16 +238,27 @@ class DeepAgentBuilder:
 
         _patch_todo_models()
 
+        # 📋 Configure RubricMiddleware if available and evaluation callback is set or by default
+        middleware = []
+        if HAS_RUBRIC_MIDDLEWARE and RubricMiddleware is not None:
+            try:
+                middleware.append(
+                    RubricMiddleware(
+                        model=model,
+                        max_iterations=2,
+                        on_evaluation=on_rubric_eval,
+                    )
+                )
+            except Exception as mw_err:
+                logging.warning(f"Could not initialize RubricMiddleware: {mw_err}")
+
         return create_deep_agent(
-            model=ModelProvider.get_model(),
+            model=model,
             tools=active_tools,
             subagents=subagents,
             system_prompt=context_prompt,
             backend=backend_inst,
-            skills=[
-                "skills/todo-management",
-                "skills/async-management",
-            ],
+            middleware=middleware if middleware else None,
+            # skills=["skills/research-skill"],
             checkpointer=self.checkpointer,
-            middleware=middleware,
         )

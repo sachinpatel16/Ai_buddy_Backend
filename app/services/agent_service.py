@@ -2,20 +2,53 @@
 
 from app.core.callbacks import AgentTrackingHandler
 from app.core.agent_builder import DeepAgentBuilder
-from app.core.model_provider import ModelProvider
-from langchain_core.messages import AIMessageChunk
+from app.core.model_provider import ModelProvider, extract_message_text
+from langchain_core.messages import AIMessageChunk, SystemMessage
 
 import asyncio
 import json
 import uuid
-from typing import Optional
+import threading
+from typing import Optional, Any, Dict, List
 
 from app.middleware.summarize import memory_manager
 from app.middleware.guardrails import InputGuardrail, OutputGuardrail
 from app.core.config import settings
+from app.core.prompt_registry import PromptRegistry
+from app.services.memory_service import memory_service
 import logging
 
 logger = logging.getLogger(__name__)
+
+def _persist_message(
+    thread_id: str,
+    role: str,
+    content: str,
+    conversation_id: Optional[str] = None,
+    thoughts: Optional[List[Dict[str, Any]]] = None,
+    todos: Optional[List[Dict[str, Any]]] = None,
+    rubric: Optional[str] = None,
+    selected_tools: Optional[str] = None,
+):
+    """Safely saves conversation turns to the SQLite database without blocking execution."""
+    try:
+        from app.db.session import SessionLocal
+        from app.services.session_service import session_service
+        with SessionLocal() as db:
+            session_service.record_message(
+                db=db,
+                thread_id=thread_id,
+                role=role,
+                content=content,
+                conversation_id=conversation_id,
+                thoughts=thoughts,
+                todos=todos,
+                rubric=rubric,
+                selected_tools=selected_tools,
+            )
+    except Exception as e:
+        logger.warning(f"Could not persist {role} message to SQLite: {e}")
+
 
 class AgentService:
 
@@ -25,46 +58,102 @@ class AgentService:
 
     def _is_simple_query(self, query: str, rubric: Optional[str] = None, tools: Optional[str] = None) -> bool:
         """
-        Classifies query intent to route between:
-        - SIMPLE_CONVERSATIONAL -> Direct LLM (Fast, ~30-50 tokens)
-        - DEEP_AGENT_GRAPH      -> Multi-Agent Graph with Subagents & Tools (Full Graph)
+        Classifies query intent into two routing paths:
+        1. FORCED ACTIVE: User manually selected tools/agents from UI.
+        2. AUTOMATIC DETECTION: Detects if search, live info, movies, news, weather, or file operations are needed.
+        Otherwise routes to SIMPLE_CONVERSATIONAL for fast direct LLM dialogue.
         """
+        # 1. WAY 1: Forcefully active tool / agent
         if tools and tools.strip():
-            print(f"\n🔀 [QUERY ROUTER] Query: '{query}' | Classification: DEEP_AGENT_GRAPH (Forced Tool Selection: {tools}) | Routing: Full Multi-Agent Graph")
-            return False
-
-        if rubric and rubric.strip():
-            print(f"\n🔀 [QUERY ROUTER] Query: '{query}' | Classification: DEEP_AGENT_GRAPH (Rubric Specified) | Routing: Full Multi-Agent Graph")
-            return False
-
-        q_lower = query.lower().strip()
-
-        # Keywords / triggers requiring tools or subagents
-        tool_keywords = [
-            "search", "google", "lookup", "news", "latest", "find online", "url", "http", "https",
-            "python", "code", "script", "file", "write", "read", "fibonacci", "function", "execute", "run code",
-            "analyze", "dataset", "summary", "statistics", "mean", "min", "max", "data_summary",
-            "report", "subagent", "researcher", "coder", "analyst", "writer", "reviewer"
-        ]
-
-        has_tool_trigger = any(kw in q_lower for kw in tool_keywords)
-        active_model = getattr(self.simple_llm, 'model_name', getattr(self.simple_llm, 'model', settings.DEFAULT_MODEL))
-        if has_tool_trigger or len(q_lower) > 250:
-            msg = f"\n🔀 [QUERY ROUTER] Query: '{query}' | Classification: DEEP_AGENT_GRAPH | Model: '{active_model}' | Routing: Full Multi-Agent Graph"
+            msg = f"\n🔀 [QUERY ROUTER] Query: '{query}' | Mode: FORCED_TOOL_ACTIVE ({tools}) | Routing: Full Multi-Agent Graph"
             logger.info(msg.strip())
             print(msg)
             return False
 
-        msg = f"\n🔀 [QUERY ROUTER] Query: '{query}' | Classification: SIMPLE_CONVERSATIONAL | Model: '{active_model}' | Routing: Direct LLM (Fast, ~30 tokens)"
+        if rubric and rubric.strip():
+            return False
+
+        # 2. WAY 2: Automatic detection of tool requirement
+        q_lower = query.lower().strip()
+
+        # Comprehensive triggers for search, real-time info, trending, movies, news, weather, files
+        search_triggers = [
+            # English
+            "search", "google", "lookup", "news", "latest", "trending", "trend", "current", "today",
+            "weather", "temperature", "forecast", "score", "match", "live", "price", "stock", "rate",
+            "release", "movie", "movies", "cinema", "theater", "theatre", "film", "films", "box office",
+            "who is", "who won", "what is", "where is", "when is", "how much", "find", "url", "http", "https",
+            # Hindi / Hinglish
+            "aaj", "abhi", "taza", "khabar", "samachar", "mausam", "bhav", "dam", "kaun", "kab",
+            "kaha", "kahan", "kya chal raha", "kya hua", "bata", "batao", "bata na", "bata de",
+            "dhoondo", "dhoondh", "pata karo", "check karo", "konsi", "kon si", "kaunsi", "kaun si",
+            "kiska", "kisne", "trending me", "top 10", "list"
+        ]
+
+        all_triggers = search_triggers
+        has_tool_trigger = any(kw in q_lower for kw in all_triggers)
+        active_model = getattr(self.simple_llm, 'model_name', getattr(self.simple_llm, 'model', settings.DEFAULT_MODEL))
+
+        if has_tool_trigger or len(q_lower) > 250:
+            msg = f"\n🔀 [QUERY ROUTER] Query: '{query}' | Mode: AUTO_DETECTED_TOOL_REQUIRED | Model: '{active_model}' | Routing: Full Graph"
+            logger.info(msg.strip())
+            print(msg)
+            return False
+
+        msg = f"\n🔀 [QUERY ROUTER] Query: '{query}' | Mode: SIMPLE_CONVERSATIONAL | Model: '{active_model}' | Routing: Direct LLM (Fast, ~30 tokens)"
         logger.info(msg.strip())
         print(msg)
         return True
 
-    def _get_agent(self, query: str, tools: Optional[str] = None):
-        """Builds a dynamic agent instance for the query with optional forced tools."""
-        return self.builder.build(query, selected_tools=tools)
+    def _get_agent(
+        self,
+        query: str,
+        tools: Optional[str] = None,
+        on_rubric_eval: Optional[callable] = None,
+    ):
+        """Builds a dynamic agent instance for the query with optional forced tools and rubric evaluation callback."""
+        return self.builder.build(query, selected_tools=tools, on_rubric_eval=on_rubric_eval)
 
-    def run(self, query: str, rubric: Optional[str] = None, thread_id: str = "default", tools: Optional[str] = None):
+    def _build_augmented_messages(self, thread_id: str) -> List[Any]:
+        """
+        Builds the conversation messages augmented with Sage AI Buddy persona
+        and long-term memory vault context.
+        """
+        system_parts = [PromptRegistry.main_prompt()]
+        try:
+            from app.db.session import SessionLocal
+            with SessionLocal() as db:
+                mem_context = memory_service.get_memory_context(db)
+            if mem_context:
+                system_parts.append(mem_context)
+        except Exception as e:
+            logger.warning(f"Could not retrieve memory context: {e}")
+
+        full_system_msg = "\n\n".join(system_parts)
+        history = memory_manager.get_messages(thread_id)
+        return [SystemMessage(content=full_system_msg)] + list(history)
+
+    def _extract_memories_background(self, query: str, response: str) -> None:
+        """Triggers asynchronous long-term memory extraction in the background."""
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(memory_service.extract_and_save_memories_async(query, response))
+        except RuntimeError:
+            threading.Thread(
+                target=lambda: asyncio.run(memory_service.extract_and_save_memories_async(query, response)),
+                daemon=True,
+            ).start()
+        except Exception as e:
+            logger.warning(f"Could not trigger memory extraction: {e}")
+
+    def run(
+        self,
+        query: str,
+        rubric: Optional[str] = None,
+        thread_id: str = "default",
+        tools: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+    ):
         # 🛡️ 1. Input Guardrail
         is_safe, warning_msg = InputGuardrail.validate(query)
         if not is_safe:
@@ -72,18 +161,53 @@ class AgentService:
 
         memory_manager.add_user_message(thread_id, query)
         memory_manager.summarize_if_needed(thread_id, self.simple_llm)
+        _persist_message(
+            thread_id=thread_id,
+            role="user",
+            content=query,
+            conversation_id=conversation_id,
+            rubric=rubric,
+            selected_tools=tools,
+        )
 
         if self._is_simple_query(query, rubric, tools):
-            history = memory_manager.get_messages(thread_id)
-            response = self.simple_llm.invoke(history)
-            content = OutputGuardrail.sanitize(str(response.content))
+            augmented_msgs = self._build_augmented_messages(thread_id)
+            response = self.simple_llm.invoke(augmented_msgs)
+            try:
+                from app.core.callbacks import _serialize_llm_result
+                logger.info(f"💡 [LLM WHOLE RESPONSE JSON]\n{json.dumps(_serialize_llm_result(response), indent=2, default=str)}")
+            except Exception:
+                pass
+            content = OutputGuardrail.sanitize(extract_message_text(response.content))
             memory_manager.add_ai_message(thread_id, content)
             memory_manager.summarize_if_needed(thread_id, self.simple_llm)
+            _persist_message(
+                thread_id=thread_id,
+                role="assistant",
+                content=content,
+                conversation_id=conversation_id,
+                rubric=rubric,
+                selected_tools=tools,
+            )
+            self._extract_memories_background(query, content)
             return {"messages": [{"role": "assistant", "content": content}]}
 
-        agent = self._get_agent(query, tools)
-        history = memory_manager.get_messages(thread_id)
-        input_payload = {"messages": history}
+        def log_evaluation(ev: dict) -> None:
+            """Callback to monitor and log RubricMiddleware grading results."""
+            try:
+                iter_num = ev.get("iteration", 1)
+                result = ev.get("result", "UNKNOWN")
+                explanation = ev.get("explanation", "")
+                logger.info(f"\n📋 [Rubric Iteration {iter_num}] Verdict: {result} | Explanation: {explanation}")
+                for c in ev.get("criteria", []):
+                    status = "PASS" if c.get("passed") else f"FAIL ({c.get('gap', 'No detail')})"
+                    logger.info(f"  • {c.get('name', 'criterion')}: {status}")
+            except Exception as e:
+                logger.warning(f"Error in log_evaluation callback: {e}")
+
+        agent = self._get_agent(query, tools, on_rubric_eval=log_evaluation if rubric else None)
+        augmented_msgs = self._build_augmented_messages(thread_id)
+        input_payload = {"messages": augmented_msgs}
         if rubric:
             input_payload["rubric"] = rubric
 
@@ -97,16 +221,30 @@ class AgentService:
                     "callbacks": [AgentTrackingHandler()],
                 },
             )
+            try:
+                logger.info(f"💡 [AGENT GRAPH WHOLE RESPONSE JSON]\n{json.dumps(res, indent=2, default=str)}")
+            except Exception:
+                pass
+
             # Capture final assistant output in memory with Output Guardrail sanitization
             if "messages" in res and res["messages"]:
                 last_msg = res["messages"][-1]
-                raw_content = getattr(last_msg, "content", str(last_msg))
-                if isinstance(raw_content, str) and raw_content:
+                raw_content = extract_message_text(getattr(last_msg, "content", last_msg))
+                if raw_content:
                     sanitized_content = OutputGuardrail.sanitize(raw_content)
                     memory_manager.add_ai_message(thread_id, sanitized_content)
                     memory_manager.summarize_if_needed(thread_id, self.simple_llm)
+                    _persist_message(
+                        thread_id=thread_id,
+                        role="assistant",
+                        content=sanitized_content,
+                        conversation_id=conversation_id,
+                        rubric=rubric,
+                        selected_tools=tools,
+                    )
                     if hasattr(last_msg, "content"):
                         last_msg.content = sanitized_content
+                    self._extract_memories_background(query, sanitized_content)
             return res
         except Exception as e:
             if "GraphRecursionError" in type(e).__name__ or "Recursion limit" in str(e):
@@ -121,49 +259,114 @@ class AgentService:
                 }
             raise e
 
-    async def stream(self, query: str, rubric: Optional[str] = None, thread_id: str = "default", tools: Optional[str] = None, request: Optional[object] = None):
+    async def stream_events(
+        self,
+        query: str,
+        rubric: Optional[str] = None,
+        thread_id: str = "default",
+        tools: Optional[str] = None,
+        request: Optional[object] = None,
+        is_disconnected_fn: Optional[callable] = None,
+        conversation_id: Optional[str] = None,
+    ):
+        """
+        Core async generator that yields structured stream events:
+        {"type": "thought" | "message" | "todos" | "done" | "error" | "ping", "data": {...}}
+        Shared by both SSE and WebSocket endpoints for consistent real-time streaming.
+        """
         # 🛡️ 1. Input Guardrail
         is_safe, warning_msg = InputGuardrail.validate(query)
         if not is_safe:
-            data_str = json.dumps({"content": warning_msg})
-            yield f"event: message\ndata: {data_str}\n\n"
-            yield f"event: done\ndata: {{}}\n\n"
+            yield {"type": "message", "data": {"content": warning_msg}}
+            yield {"type": "done", "data": {}}
             return
 
         memory_manager.add_user_message(thread_id, query)
         memory_manager.summarize_if_needed(thread_id, self.simple_llm)
+        _persist_message(
+            thread_id=thread_id,
+            role="user",
+            content=query,
+            conversation_id=conversation_id,
+            rubric=rubric,
+            selected_tools=tools,
+        )
 
         if self._is_simple_query(query, rubric, tools):
             try:
-                history = memory_manager.get_messages(thread_id)
+                augmented_msgs = self._build_augmented_messages(thread_id)
                 full_ai_content = ""
-                async for chunk in self.simple_llm.astream(history):
-                    if chunk.content:
-                        text_chunk = str(chunk.content)
+                async for chunk in self.simple_llm.astream(augmented_msgs):
+                    text_chunk = extract_message_text(getattr(chunk, "content", None))
+                    if text_chunk:
                         full_ai_content += text_chunk
-                        data_str = json.dumps({"content": OutputGuardrail.sanitize(text_chunk)})
-                        yield f"event: message\ndata: {data_str}\n\n"
+                        yield {"type": "message", "data": {"content": OutputGuardrail.sanitize(text_chunk, is_chunk=True)}}
 
                 sanitized_full = OutputGuardrail.sanitize(full_ai_content)
                 memory_manager.add_ai_message(thread_id, sanitized_full)
                 memory_manager.summarize_if_needed(thread_id, self.simple_llm)
-                yield f"event: done\ndata: {{}}\n\n"
+                _persist_message(
+                    thread_id=thread_id,
+                    role="assistant",
+                    content=sanitized_full,
+                    conversation_id=conversation_id,
+                    rubric=rubric,
+                    selected_tools=tools,
+                )
+                self._extract_memories_background(query, sanitized_full)
+                yield {"type": "done", "data": {"content": sanitized_full}}
             except (asyncio.CancelledError, GeneratorExit):
                 logger.info(f"🛑 Simple LLM stream cancelled by client for thread {thread_id}")
             except Exception as e:
-                data_str = json.dumps({"message": str(e)})
-                yield f"event: error\ndata: {data_str}\n\n"
-                yield f"event: done\ndata: {{}}\n\n"
+                yield {"type": "error", "data": {"message": str(e)}}
+                yield {"type": "done", "data": {}}
             return
 
         from app.core.callbacks import AsyncAgentTrackingHandler
 
-        agent = self._get_agent(query, tools)
         queue = asyncio.Queue()
         async_handler = AsyncAgentTrackingHandler(queue)
+        loop = asyncio.get_running_loop()
 
-        history = memory_manager.get_messages(thread_id)
-        input_payload = {"messages": history}
+        def stream_rubric_eval(ev: dict):
+            """Callback invoked by RubricMiddleware during agent streaming."""
+            try:
+                iter_num = ev.get("iteration", 1)
+                result = ev.get("result", "UNKNOWN")
+                explanation = ev.get("explanation", "")
+                criteria = ev.get("criteria", [])
+
+                crit_lines = []
+                for c in criteria:
+                    mark = "✅" if c.get("passed") else "❌"
+                    gap = f" ({c.get('gap')})" if not c.get("passed") and c.get("gap") else ""
+                    crit_lines.append(f"{mark} {c.get('name', 'Criterion')}{gap}")
+
+                crit_summary = " | ".join(crit_lines) if crit_lines else explanation
+                msg = f"📋 [Rubric Eval #{iter_num}] Verdict: {result}"
+                if crit_summary:
+                    msg += f" • {crit_summary}"
+
+                asyncio.run_coroutine_threadsafe(
+                    queue.put({
+                        "type": "thought",
+                        "data": {
+                            "action": "normal",
+                            "tool": "RubricEvaluator",
+                            "message": msg,
+                            "rubric_iteration": iter_num,
+                            "verdict": result,
+                        },
+                    }),
+                    loop,
+                )
+            except Exception as e:
+                logger.warning(f"Error pushing rubric event to stream: {e}")
+
+        agent = self._get_agent(query, tools, on_rubric_eval=stream_rubric_eval if rubric else None)
+
+        augmented_msgs = self._build_augmented_messages(thread_id)
+        input_payload = {"messages": augmented_msgs}
         if rubric:
             input_payload["rubric"] = rubric
 
@@ -187,19 +390,10 @@ class AgentService:
                     is_tool = isinstance(chunk, ToolMessage) or getattr(chunk, "type", "") == "tool"
 
                     if is_ai and not is_tool:
-                        content_text = ""
-                        if hasattr(chunk, "content") and chunk.content:
-                            if isinstance(chunk.content, str):
-                                content_text = chunk.content
-                            elif isinstance(chunk.content, list):
-                                for block in chunk.content:
-                                    if isinstance(block, dict) and block.get("type") == "text":
-                                        content_text += block.get("text", "")
-                                    elif isinstance(block, str):
-                                        content_text += block
+                        content_text = extract_message_text(getattr(chunk, "content", None))
                         if content_text:
                             full_ai_content += content_text
-                            sanitized_chunk = OutputGuardrail.sanitize(content_text)
+                            sanitized_chunk = OutputGuardrail.sanitize(content_text, is_chunk=True)
                             await queue.put(
                                 {"type": "message", "data": {"content": sanitized_chunk}}
                             )
@@ -210,15 +404,28 @@ class AgentService:
                         "type": "message",
                         "data": {"content": "\n\n⚠️ *Notice: Multi-agent execution reached the step limit for this complex turn. Results so far have been rendered.*"}
                     })
-                elif "ResponseError" in type(e).__name__ or "Internal Server Error" in str(e):
-                    logger.error(f"❌ Ollama/LLM Provider Error during stream: {e}", exc_info=True)
+                elif any(
+                    hint in type(e).__name__ or hint in str(e)
+                    for hint in (
+                        "API_KEY",
+                        "PermissionDenied",
+                        "Unauthenticated",
+                        "ResourceExhausted",
+                        "ServiceUnavailable",
+                        "InternalServerError",
+                        "503",
+                        "UNAVAILABLE",
+                        "429",
+                    )
+                ):
+                    logger.error(f"❌ LLM Provider Error during stream: {e}", exc_info=True)
                     await queue.put({
                         "type": "error",
                         "data": {
-                            "message": f"🤖 **LLM Provider Error**: The model server (`{settings.DEFAULT_MODEL}`) returned an Internal Server Error while processing tool calls.\n\n"
+                            "message": f"🤖 **LLM Provider Error**: `{settings.DEFAULT_MODEL}` is temporarily unavailable or rejected the request.\n\n"
                                        "**How to fix:**\n"
-                                       "1. Ensure the specified Ollama model supports tool calling and is installed (`ollama pull llama3.1` or `ollama pull qwen2.5-coder`).\n"
-                                       "2. Or update `DEFAULT_MODEL` in `.env` or `app/core/config.py` (e.g. `DEFAULT_MODEL=openai:gpt-4o` or `DEFAULT_MODEL=gemini:gemini-1.5-flash` or `ollama:llama3.1`)."
+                                       "1. Verify `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) is valid and not rate-limited in `.env`.\n"
+                                       "2. If Google returned `503 UNAVAILABLE` (temporary high demand), retry in a moment or switch `DEFAULT_MODEL` (e.g. `gemini:gemini-3.5-flash-lite`)."
                         }
                     })
                 else:
@@ -227,52 +434,122 @@ class AgentService:
             finally:
                 try:
                     if not full_ai_content or not full_ai_content.strip():
-                        full_ai_content = "✅ **Task Completed**: All requested files and directories have been created and processed in your workspace."
+                        logger.info("ℹ️ Agent stream produced no direct text, executing dynamic fallback synthesis...")
+                        try:
+                            augmented_msgs = self._build_augmented_messages(thread_id)
+                            fallback_res = await self.simple_llm.ainvoke(augmented_msgs)
+                            full_ai_content = OutputGuardrail.sanitize(extract_message_text(fallback_res.content))
+                        except Exception as fe:
+                            logger.warning(f"Fallback synthesis error: {fe}")
+                            full_ai_content = "I checked that for you. Is there anything specific you would like me to look into?"
                         await queue.put({"type": "message", "data": {"content": full_ai_content}})
 
                     sanitized_full = OutputGuardrail.sanitize(full_ai_content)
                     memory_manager.add_ai_message(thread_id, sanitized_full)
                     memory_manager.summarize_if_needed(thread_id, self.simple_llm)
-                    await queue.put({"type": "done", "data": {}})
+                    self._extract_memories_background(query, sanitized_full)
+                    await queue.put({"type": "done", "data": {"content": sanitized_full}})
                 except (asyncio.CancelledError, Exception):
                     pass
 
-        # Start the generator as a background task
+        # Start the agent as a background task
         agent_task = asyncio.create_task(run_agent())
 
         stream_completed = False
+        accumulated_thoughts: List[Dict[str, Any]] = []
+        accumulated_todos: Optional[List[Dict[str, Any]]] = None
+        assistant_persisted = False
+        final_content_buffered = ""
+
         try:
             while True:
+                # Check for disconnect
                 if request and await request.is_disconnected():
+                    logger.info(f"ℹ️ Client disconnect detected for thread {thread_id}")
+                    break
+                if is_disconnected_fn and await is_disconnected_fn():
                     logger.info(f"ℹ️ Client disconnect detected for thread {thread_id}")
                     break
 
                 try:
                     item = await asyncio.wait_for(queue.get(), timeout=5.0)
                 except asyncio.TimeoutError:
-                    # Send periodic SSE keepalive ping to prevent proxy/browser timeout during long agent tool executions
-                    yield ": ping\n\n"
+                    # Periodic ping event to keep connection alive
+                    yield {"type": "ping", "data": {}}
                     continue
 
-                if item["type"] == "done":
+                if item["type"] == "thought":
+                    accumulated_thoughts.append(item.get("data", {}))
+                elif item["type"] == "todos":
+                    accumulated_todos = item.get("data", {}).get("todos", [])
+                elif item["type"] == "message":
+                    chunk_text = item.get("data", {}).get("content", "")
+                    final_content_buffered += chunk_text
+                elif item["type"] == "done":
+                    done_content = item.get("data", {}).get("content", "") or final_content_buffered
+                    _persist_message(
+                        thread_id=thread_id,
+                        role="assistant",
+                        content=done_content,
+                        conversation_id=conversation_id,
+                        thoughts=accumulated_thoughts if accumulated_thoughts else None,
+                        todos=accumulated_todos if accumulated_todos else None,
+                        rubric=rubric,
+                        selected_tools=tools,
+                    )
+                    assistant_persisted = True
                     stream_completed = True
+                    yield item
                     break
 
-                event_type = item["type"]
-                data_str = json.dumps(item["data"])
-                # Sanitize literal newlines in SSE data frame to prevent client line-split syntax errors
-                clean_data_str = data_str.replace("\r\n", "\\n").replace("\n", "\\n")
-                yield f"event: {event_type}\ndata: {clean_data_str}\n\n"
+                yield item
 
-            yield f"event: done\ndata: {{}}\n\n"
             logger.info(f"✅ Stream successfully completed for thread {thread_id}")
         except GeneratorExit:
-            # Normal Python generator teardown by Starlette after stream completes cleanly
             pass
         except asyncio.CancelledError:
             if not stream_completed:
                 logger.info(f"ℹ️ Stream connection closed by client for thread {thread_id}")
             agent_task.cancel()
         finally:
+            if not assistant_persisted and final_content_buffered.strip():
+                _persist_message(
+                    thread_id=thread_id,
+                    role="assistant",
+                    content=final_content_buffered,
+                    conversation_id=conversation_id,
+                    thoughts=accumulated_thoughts if accumulated_thoughts else None,
+                    todos=accumulated_todos if accumulated_todos else None,
+                    rubric=rubric,
+                    selected_tools=tools,
+                )
             if not agent_task.done():
                 agent_task.cancel()
+
+    async def stream(
+        self,
+        query: str,
+        rubric: Optional[str] = None,
+        thread_id: str = "default",
+        tools: Optional[str] = None,
+        request: Optional[object] = None,
+        conversation_id: Optional[str] = None,
+    ):
+        """
+        SSE-formatted streaming generator yielding Server-Sent Events frames.
+        """
+        async for item in self.stream_events(
+            query=query,
+            rubric=rubric,
+            thread_id=thread_id,
+            tools=tools,
+            request=request,
+            conversation_id=conversation_id,
+        ):
+            event_type = item["type"]
+            if event_type == "ping":
+                yield ": ping\n\n"
+                continue
+            data_str = json.dumps(item["data"])
+            clean_data_str = data_str.replace("\r\n", "\\n").replace("\n", "\\n")
+            yield f"event: {event_type}\ndata: {clean_data_str}\n\n"

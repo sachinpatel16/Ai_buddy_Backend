@@ -42,14 +42,17 @@ class ThreadMemoryManager:
         older_messages = messages[:-3]
         recent_messages = messages[-3:]
 
+        from app.core.model_provider import extract_message_text
+
         # Extract text to summarize
         conversation_text = ""
         for msg in older_messages:
+            msg_text = extract_message_text(msg.content)
             role = "User" if isinstance(msg, HumanMessage) else "Assistant"
             if isinstance(msg, SystemMessage):
-                conversation_text += f"Prior Context: {msg.content}\n"
+                conversation_text += f"Prior Context: {msg_text}\n"
             else:
-                conversation_text += f"{role}: {msg.content}\n"
+                conversation_text += f"{role}: {msg_text}\n"
 
         from app.core.prompt_registry import PromptRegistry
 
@@ -60,7 +63,7 @@ class ThreadMemoryManager:
 
         try:
             res = model.invoke(summary_prompt)
-            summary_text = str(res.content).strip()
+            summary_text = extract_message_text(res.content).strip()
 
             new_history = [
                 SystemMessage(

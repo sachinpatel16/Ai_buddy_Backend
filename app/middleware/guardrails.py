@@ -1,6 +1,5 @@
 # app/middleware/guardrails.py
 
-import ast
 import re
 import logging
 from typing import Tuple, Optional
@@ -55,75 +54,6 @@ class InputGuardrail:
         return True, None
 
 
-class CodeGuardrail:
-    """
-    Code Execution Guardrail: Performs static AST analysis on Python code to block
-    destructive system commands, dangerous imports, and security exploits.
-    """
-
-    BANNED_MODULES = {
-        "subprocess", "shutil", "socket", "ftplib", "ctypes", "winreg",
-        "signal", "resource", "multiprocessing", "threading"
-    }
-
-    BANNED_CALLS = {
-        "eval", "exec", "__import__", "compile"
-    }
-
-    BANNED_ATTRIBUTES = {
-        "os.system", "os.popen", "os.spawn", "os.exec", "os.rmdir",
-        "os.remove", "os.unlink", "os.environ", "sys.modules"
-    }
-
-    @classmethod
-    def validate_code(cls, code: str) -> Tuple[bool, Optional[str]]:
-        if not code or not code.strip():
-            return True, None
-
-        try:
-            tree = ast.parse(code)
-        except SyntaxError as e:
-            return True, None  # Let interpreter handle syntax errors naturally
-
-        for node in ast.walk(tree):
-            # Check import statements (e.g. import subprocess)
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    mod_name = alias.name.split(".")[0]
-                    if mod_name in cls.BANNED_MODULES:
-                        reason = f"Forbidden module import: '{alias.name}'"
-                        logger.warning(f"🛡️ [CODE GUARDRAIL] Blocked execution: {reason}")
-                        return False, reason
-
-            # Check from import statements (e.g. from os import system)
-            elif isinstance(node, ast.ImportFrom):
-                if node.module:
-                    mod_name = node.module.split(".")[0]
-                    if mod_name in cls.BANNED_MODULES:
-                        reason = f"Forbidden module import from: '{node.module}'"
-                        logger.warning(f"🛡️ [CODE GUARDRAIL] Blocked execution: {reason}")
-                        return False, reason
-
-            # Check function calls (e.g. eval(), exec())
-            elif isinstance(node, ast.Call):
-                if isinstance(node.func, ast.Name):
-                    if node.func.id in cls.BANNED_CALLS:
-                        reason = f"Forbidden function call: '{node.func.id}()'"
-                        logger.warning(f"🛡️ [CODE GUARDRAIL] Blocked execution: {reason}")
-                        return False, reason
-
-                # Check attribute calls (e.g. os.system())
-                elif isinstance(node.func, ast.Attribute):
-                    if isinstance(node.func.value, ast.Name):
-                        attr_full = f"{node.func.value.id}.{node.func.attr}"
-                        if attr_full in cls.BANNED_ATTRIBUTES:
-                            reason = f"Forbidden attribute call: '{attr_full}()'"
-                            logger.warning(f"🛡️ [CODE GUARDRAIL] Blocked execution: {reason}")
-                            return False, reason
-
-        return True, None
-
-
 class OutputGuardrail:
     """
     Output Guardrail: Sanitizes model responses to prevent API key/secret leakage.
@@ -136,11 +66,17 @@ class OutputGuardrail:
     ]
 
     @classmethod
-    def sanitize(cls, content: str) -> str:
+    def sanitize(cls, content: str, is_chunk: bool = False) -> str:
         if not content:
             return content
 
         sanitized = content
+        # 1. Strip internal reasoning/thinking tags (e.g. <think>...</think>)
+        sanitized = re.sub(r"<think>[\s\S]*?</think>", "", sanitized)
+        if not is_chunk:
+            sanitized = sanitized.strip()
+
+        # 2. Redact sensitive API keys
         for pattern, replacement in cls.SECRET_REGEXES:
             sanitized = re.sub(pattern, replacement, sanitized)
 

@@ -12,6 +12,46 @@ from langchain_core.outputs import LLMResult
 logger = logging.getLogger("agent.tracker")
 
 
+def _serialize_llm_result(response: Any) -> dict:
+    """Serializes LLMResult or BaseMessage into a complete, clean dictionary."""
+    if hasattr(response, "model_dump"):
+        try:
+            return response.model_dump()
+        except Exception:
+            pass
+    if hasattr(response, "dict"):
+        try:
+            return response.dict()
+        except Exception:
+            pass
+
+    data = {
+        "generations": [],
+        "llm_output": getattr(response, "llm_output", None) or {},
+        "run_id": str(getattr(response, "run_id", "")),
+    }
+    for gen_list in getattr(response, "generations", []):
+        sub_list = []
+        for g in gen_list:
+            item = {
+                "text": getattr(g, "text", ""),
+                "generation_info": getattr(g, "generation_info", None) or {},
+            }
+            if hasattr(g, "message"):
+                msg = g.message
+                item["message"] = {
+                    "type": getattr(msg, "type", "ai"),
+                    "content": getattr(msg, "content", ""),
+                    "tool_calls": getattr(msg, "tool_calls", None) or [],
+                    "additional_kwargs": getattr(msg, "additional_kwargs", None) or {},
+                    "response_metadata": getattr(msg, "response_metadata", None) or {},
+                    "usage_metadata": getattr(msg, "usage_metadata", None) or {},
+                }
+            sub_list.append(item)
+        data["generations"].append(sub_list)
+    return data
+
+
 class AgentTrackingHandler(BaseCallbackHandler):
     """
     Callback handler that logs agent actions and tool usage for visibility.
@@ -27,11 +67,14 @@ class AgentTrackingHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run on agent action (deciding to use a tool)."""
-        tool = action.tool
-        tool_input = action.tool_input
-        log_msg = f"🚀 [AGENT ACTION] Using tool: '{tool}'"
+        tool = getattr(action, "tool", str(action))
+        tool_input = getattr(action, "tool_input", None)
+        log_msg = f"🚀 [AGENT ACTION] Selecting tool: '{tool}'"
         if tool_input:
-            log_msg += f" with input: {tool_input}"
+            input_preview = str(tool_input)
+            if len(input_preview) > 300:
+                input_preview = input_preview[:300] + "..."
+            log_msg += f" | Input: {input_preview}"
         logger.info(log_msg)
 
     def on_tool_start(
@@ -47,7 +90,10 @@ class AgentTrackingHandler(BaseCallbackHandler):
     ) -> Any:
         """Run when tool starts running."""
         tool_name = serialized.get("name", "Unknown Tool")
-        logger.info(f"🛠️ [TOOL START] Executing '{tool_name}'...")
+        clean_input = str(input_str).strip().replace("\n", " ")
+        if len(clean_input) > 300:
+            clean_input = clean_input[:300] + "..."
+        logger.info(f"🛠️ [TOOL START] Executing '{tool_name}' | Arguments: {clean_input}")
 
     def on_tool_end(
         self,
@@ -58,11 +104,10 @@ class AgentTrackingHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when tool ends running."""
-        # Truncate output if it's too long for logs
-        str_output = str(output)
-        if len(str_output) > 200:
-            str_output = str_output[:200] + "..."
-        logger.info(f"✅ [TOOL END] Finished. Output: {str_output}")
+        str_output = str(output).strip().replace("\n", " ")
+        if len(str_output) > 400:
+            str_output = str_output[:400] + "... [Truncated]"
+        logger.info(f"✅ [TOOL END] Output: {str_output}")
 
     def on_chain_start(
         self,
@@ -77,8 +122,9 @@ class AgentTrackingHandler(BaseCallbackHandler):
     ) -> Any:
         """Run when chain (subagent) starts."""
         name = metadata.get("langgraph_node", "Chain") if metadata else "Chain"
-        if name != "Chain":
-            logger.info(f"🤖 [NODE START] Active Node: '{name}'")
+        ignore_nodes = {"model", "tools", "__start__", "SkillsMiddleware.before_agent"}
+        if name not in ignore_nodes and name != "Chain":
+            logger.info(f"🤖 [SUBAGENT / NODE START] Active Node: '{name}'")
 
     def on_llm_start(
         self,
@@ -90,8 +136,35 @@ class AgentTrackingHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when LLM starts running."""
-        # Optional: Log if you want to see raw prompts (can be noisy)
-        pass
+        model_name = serialized.get("name") or serialized.get("id", ["LLM"])[-1]
+        if prompts:
+            preview = str(prompts[0]).strip().replace("\n", " ")
+            if len(preview) > 300:
+                preview = preview[:300] + "..."
+            logger.info(f"🧠 [LLM START] Model: '{model_name}' | Input Prompt Preview: {preview}")
+        else:
+            logger.info(f"🧠 [LLM START] Model: '{model_name}' called.")
+
+    def on_llm_end(
+        self,
+        response: LLMResult,
+        *,
+        run_id: UUID,
+        parent_run_id: Optional[UUID] = None,
+        **kwargs: Any,
+    ) -> Any:
+        """Run when LLM finishes generating. Logs the whole response as formatted JSON."""
+        try:
+            full_dict = _serialize_llm_result(response)
+            full_json_str = json.dumps(full_dict, indent=2, default=str)
+            logger.info(f"💡 [LLM WHOLE RESPONSE JSON]\n{full_json_str}")
+        except Exception as json_err:
+            try:
+                gen = response.generations[0][0].text
+                logger.info(f"💡 [LLM END] Response text: {gen}")
+            except Exception:
+                logger.info(f"💡 [LLM END] Generated response: {response}")
+
 
     def on_tool_error(
         self,
@@ -102,7 +175,8 @@ class AgentTrackingHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when tool errors."""
-        logger.error(f"❌ [TOOL ERROR] tool failed with error: {error}")
+        logger.error(f"❌ [TOOL ERROR] Tool execution failed with error: {error}")
+
 
 
 class AsyncAgentTrackingHandler(AsyncCallbackHandler):

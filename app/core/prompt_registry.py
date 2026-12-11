@@ -9,41 +9,13 @@ class PromptRegistry:
 
     _defaults: Dict[str, Any] = {
         "main_prompt": (
-            "You are a senior AI orchestrator designed for complex multi-modal problem solving."
+            "You are Sage, a warm, thoughtful, emotionally intelligent, and perceptive AI Buddy and personal friend."
         ),
         "subagents": {
             "researcher": {
                 "name": "researcher",
                 "description": "Deep web research and synthesis.",
                 "system_prompt": "You are an expert research analyst.",
-            },
-            "coder": {
-                "name": "coder",
-                "description": "Expert in Python code generation and file management.",
-                "system_prompt": "You are an expert Python software engineer.",
-            },
-            "analyst": {
-                "name": "analyst",
-                "description": "Data processing, trend extraction, and statistical reporting.",
-                "system_prompt": "You are an expert data analyst focused on extracting trends and themes.",
-            },
-            "writer": {
-                "name": "writer",
-                "description": "Drafts structured, engaging content inline from a research + trends brief. Does not write files.",
-                "system_prompt": (
-                    "You are an expert content writer. Turn the research + trends brief you receive into a "
-                    "well-structured, engaging piece in Markdown. Return the drafted content DIRECTLY in your "
-                    "response. Do NOT write to files or call any file-I/O tool."
-                ),
-            },
-            "reviewer": {
-                "name": "reviewer",
-                "description": "Reviews and polishes drafted content, returning final ship-ready Markdown inline. Does not write files.",
-                "system_prompt": (
-                    "You are a senior editor. Review the draft and return a response with exactly two sections: "
-                    "'## Review Notes' (3-6 bullets of concrete improvements) and '## Final Content' (the full "
-                    "polished piece in Markdown). Do NOT write to files or call any file-I/O tool."
-                ),
             },
         },
     }

@@ -1,0 +1,46 @@
+# ==============================================================================
+# 🚀 AI Buddy - Standalone Docker Compose Project
+# ==============================================================================
+name: ai_buddy
+
+services:
+  # ==============================================================================
+  # 🤖 AI Buddy FastAPI Backend
+  # ==============================================================================
+  ai_buddy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ai_buddy:latest
+    container_name: ai_buddy
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    env_file:
+      - .env
+    environment:
+      - PYTHONPATH=/app
+    volumes:
+      # Live-mount app directory for development hot-reloading
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./alembic.ini:/app/alembic.ini
+      - ./skills:/app/skills
+      - ./index.html:/app/index.html
+      # Persistent storage & logs
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - ai_buddy_net
+
+networks:
+  ai_buddy_net:
+    name: ai_buddy_net
+    driver: bridge

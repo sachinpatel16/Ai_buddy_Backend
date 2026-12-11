@@ -17,4 +17,6 @@ langchain-quickjs
 deepagents
 
 # Tools
+langchain-community
+duckduckgo-search
 tavily-python
